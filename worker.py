@@ -26,6 +26,13 @@ class Worker(QObject):
         self.mcp_manager = MCPManager()
 
     def run(self):
+        try:
+            self._runLoop()
+        finally:
+            # cleanup must happen on this (worker) thread, which owns the event loop
+            self._cleanup()
+
+    def _runLoop(self):
         while self.running:
             try:
                 event = self.in_queue.get(timeout=0.1)
@@ -56,10 +63,20 @@ class Worker(QObject):
                 continue
 
     def stop(self):
+        # Thread-safe: only signals run() to exit; cleanup runs on the worker thread.
         self.running = False
-        if self.mcp_client:
-            self.loop.run_until_complete(self.cleanupMCPClient(self.mcp_client))
-        self.loop.close()
+
+    def _cleanup(self):
+        try:
+            if self.mcp_client:
+                self.loop.run_until_complete(self.cleanupMCPClient(self.mcp_client))
+        except Exception as e:
+            # anyio may refuse to exit a cancel scope from a different task than the
+            # one that entered it; we are shutting down anyway, so just report it.
+            print(f"Warning: MCP client cleanup failed: {e}")
+        finally:
+            self.mcp_client = None
+            self.loop.close()
 
     def loadAppSettings(self):
         self.config = AppSettings().getAll()

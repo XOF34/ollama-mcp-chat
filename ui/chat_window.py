@@ -386,7 +386,8 @@ class ChatWindow(QMainWindow):
         return self.config
 
     def closeEvent(self, event):
-        self.worker.stop()
+        self.timer.stop()
+        self.worker.stop()  # worker cleans up on its own thread, then run() returns
         self.worker_thread.quit()
         self.worker_thread.wait()
         super().closeEvent(event)
